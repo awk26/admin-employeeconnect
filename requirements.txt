@@ -1,0 +1,9 @@
+flask>=3.0.0
+python-dotenv>=1.0.0
+requests>=2.31.0
+
+# Database drivers — install only what you need:
+pymssql>=2.2.11          # MSSQL / SQL Server
+pymysql>=1.1.0           # MySQL / MariaDB
+psycopg2-binary>=2.9.9   # PostgreSQL
+# sqlite3 is built into Python — no install needed

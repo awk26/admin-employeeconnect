@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — JIA Admin{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div>
+    <div class="pt">Dashboard</div>
+    <div class="ps">Overview of all chatbot configurations</div>
+  </div>
+  <div style="display:flex;gap:10px">
+    <a class="btn btn-ghost" href="/apis"><span>⬡</span> Manage APIs</a>
+    <a class="btn btn-primary" href="/databases"><span>⬢</span> Manage DBs</a>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="stat-grid">
+  <div class="stat">
+    <div class="stat-lbl">Total APIs</div>
+    <div class="stat-val c-accent">{{ api_total }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Active APIs</div>
+    <div class="stat-val c-green">{{ api_active }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Total Databases</div>
+    <div class="stat-val c-yellow">{{ db_total }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Active DBs</div>
+    <div class="stat-val c-green">{{ db_active }}</div>
+  </div>
+</div>
+
+<!-- Module breakdown + recents -->
+<div class="grid2">
+  <!-- API recents -->
+  <div class="card">
+    <div class="sh">
+      <div class="st">Recent API Configs</div>
+      <a class="btn btn-ghost btn-sm" href="/apis">View all →</a>
+    </div>
+    {% if recent_apis %}
+      {% for r in recent_apis %}
+      <div class="r-item">
+        <div class="r-dot" style="background:var(--accent)"></div>
+        <div style="flex:1;min-width:0">
+          <div class="r-name">{{ r.name }}</div>
+          <div class="r-ep">{{ r.endpoint }}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+          <span id="mb-{{ r.id }}" data-m="{{ r.module }}"></span>
+          <span class="r-ts">{{ r.updated_at[:10] }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty"><div class="ei">⬡</div><p>No API configs yet</p></div>
+    {% endif %}
+  </div>
+
+  <!-- DB recents -->
+  <div class="card">
+    <div class="sh">
+      <div class="st">Recent DB Configs</div>
+      <a class="btn btn-ghost btn-sm" href="/databases">View all →</a>
+    </div>
+    {% if recent_dbs %}
+      {% for r in recent_dbs %}
+      <div class="r-item">
+        <div class="r-dot" style="background:var(--yellow)"></div>
+        <div style="flex:1;min-width:0">
+          <div class="r-name">{{ r.name }}</div>
+          <div class="r-ep">{{ r.host }}/{{ r.database_name }}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+          <span id="dmb-{{ r.id }}" data-m="{{ r.module }}" data-t="{{ r.db_type }}"></span>
+          <span class="r-ts">{{ r.updated_at[:10] }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty"><div class="ei">⬢</div><p>No DB configs yet</p></div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Module distribution -->
+<div class="grid2">
+  <div class="card">
+    <div class="sh"><div class="st">APIs by Module</div></div>
+    <div id="apiModChart" style="display:flex;flex-direction:column;gap:10px"></div>
+  </div>
+  <div class="card">
+    <div class="sh"><div class="st">Databases by Module</div></div>
+    <div id="dbModChart" style="display:flex;flex-direction:column;gap:10px"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+const MOD_COLORS = {pdf_document:'#f5c430',askit:'#1fd9a0',hrms:'#5b6af0',lms:'#f06b8a',mis:'#f08a1f',google:'#4285f4'};
+
+// Render module badges on recent items
+document.querySelectorAll('[id^="mb-"]').forEach(el=>{
+  el.innerHTML = modBadge(el.dataset.m);
+});
+document.querySelectorAll('[id^="dmb-"]').forEach(el=>{
+  el.innerHTML = modBadge(el.dataset.m) + ' ' + dbTypeBadge(el.dataset.t);
+});
+
+// Mini bar charts
+const apiMods = {{ mod_api | tojson }};
+const dbMods  = {{ mod_db  | tojson }};
+
+function renderModChart(data, containerId) {
+  const container = document.getElementById(containerId);
+  if(!data.length){ container.innerHTML='<div class="empty" style="padding:20px"><p>No data</p></div>'; return; }
+  const max = Math.max(...data.map(d=>d.cnt));
+  data.sort((a,b)=>b.cnt-a.cnt).forEach(d=>{
+    const [,lbl] = MODULES[d.module] || ['','?'];
+    const color  = MOD_COLORS[d.module] || '#5b6af0';
+    const pct    = Math.round((d.cnt/max)*100);
+    container.innerHTML += `
+      <div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span style="font-size:12px;font-weight:600">${lbl}</span>
+          <span style="font-size:12px;font-family:'JetBrains Mono';color:var(--muted)">${d.cnt}</span>
+        </div>
+        <div style="background:var(--border);border-radius:4px;height:6px;overflow:hidden">
+          <div style="width:${pct}%;background:${color};height:100%;border-radius:4px;transition:width .4s ease"></div>
+        </div>
+      </div>`;
+  });
+}
+renderModChart(apiMods, 'apiModChart');
+renderModChart(dbMods,  'dbModChart');
+</script>
+{% endblock %}

@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}PDF Documents — JIA Admin{% endblock %}
+
+{% block extra_style %}
+.upload-zone{border:2px dashed var(--border2);border-radius:14px;padding:36px;text-align:center;cursor:pointer;transition:all .2s;margin-bottom:22px;background:var(--surface)}
+.upload-zone.drag{border-color:var(--accent);background:rgba(91,106,240,.06)}
+.upload-zone .uz-icon{font-size:34px;margin-bottom:10px}
+.upload-zone .uz-title{font-size:15px;font-weight:700;margin-bottom:4px}
+.upload-zone .uz-sub{font-size:13px;color:var(--muted)}
+#fileInput{display:none}
+
+.progress-bar-wrap{display:none;background:var(--bg);border:1px solid var(--border2);border-radius:8px;overflow:hidden;margin-bottom:14px;height:8px}
+.progress-bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s;width:0}
+
+.status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot-green{background:var(--green)}
+.dot-yellow{background:var(--yellow)}
+
+.file-actions{display:flex;gap:6px;align-items:center}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.log-box{display:none;background:var(--bg);border:1px solid var(--border2);border-radius:9px;padding:14px;font-family:'JetBrains Mono';font-size:12px;max-height:220px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.6;margin-top:12px}
+.log-box.show{display:block}
+{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div>
+    <div class="pt">📄 PDF Documents</div>
+    <div class="ps">Upload PDFs, manage embeddings in ChromaDB</div>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button class="btn btn-ghost btn-sm" onclick="loadFiles()">↻ Refresh</button>
+    <button class="btn btn-primary btn-sm" onclick="indexAll()">⚡ Index All Unindexed</button>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="stat-grid" id="statGrid">
+  <div class="stat"><div class="stat-lbl">Total Files</div><div class="stat-val c-accent" id="sTotal">—</div></div>
+  <div class="stat"><div class="stat-lbl">Indexed</div><div class="stat-val c-green" id="sIndexed">—</div></div>
+  <div class="stat"><div class="stat-lbl">Not Indexed</div><div class="stat-val c-yellow" id="sUnindexed">—</div></div>
+</div>
+
+<!-- Upload zone -->
+<div class="card" style="margin-bottom:22px">
+  <div class="sh"><div class="st">Upload PDFs</div></div>
+
+  <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()"
+       ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+    <div class="uz-icon">📂</div>
+    <div class="uz-title">Click or drag &amp; drop PDF files here</div>
+    <div class="uz-sub">Only .pdf files · Multiple files allowed</div>
+  </div>
+  <input type="file" id="fileInput" multiple accept=".pdf" onchange="handleFiles(this.files)">
+
+  <div class="progress-bar-wrap" id="progressWrap"><div class="progress-bar" id="progressBar"></div></div>
+
+  <div id="uploadLog" class="log-box"></div>
+</div>
+
+<!-- File table -->
+<div class="card">
+  <div class="sh">
+    <div class="st">All Files</div>
+    <input id="searchBox" class="filter-bar" style="margin-bottom:0;padding:7px 12px;width:220px"
+           placeholder="🔍  search filename…" oninput="filterTable(this.value)">
+  </div>
+
+  <div class="tbl-wrap">
+    <table id="fileTable">
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>Filename</th>
+          <th>Size</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="fileTbody">
+        <tr><td colspan="4" class="empty"><div class="ei">⏳</div>Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Index-all log -->
+<div id="indexAllLog" class="log-box" style="margin-top:16px"></div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+let allFiles = [];
+
+// ── Load file list ─────────────────────────────────────────────────────
+async function loadFiles() {
+  try {
+    const res = await fetch('/api/pdf-documents/list');
+    const data = await res.json();
+    if (data.error) { toast(data.error, 'err'); return; }
+
+    allFiles = data.files;
+    document.getElementById('sTotal').textContent = data.total;
+    document.getElementById('sIndexed').textContent = data.indexed;
+    document.getElementById('sUnindexed').textContent = data.unindexed;
+    renderTable(allFiles);
+  } catch(e) {
+    toast('Failed to load files: ' + e.message, 'err');
+  }
+}
+
+function renderTable(files) {
+  const tbody = document.getElementById('fileTbody');
+  if (!files.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty"><div class="ei">📭</div>No PDF files found in All_files directory.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = files.map(f => `
+    <tr id="row-${CSS.escape(f.filename)}">
+      <td>
+        ${f.indexed
+          ? '<span class="badge b-on">● Indexed</span>'
+          : '<span class="badge b-off">○ Not Indexed</span>'}
+      </td>
+      <td style="font-family:'JetBrains Mono';font-size:13px">${escHtml(f.filename)}</td>
+      <td style="color:var(--muted);font-family:'JetBrains Mono';font-size:12px">${f.size_kb} KB</td>
+      <td>
+        <div class="file-actions">
+          ${!f.indexed ? `
+            <button class="btn btn-success btn-xs" onclick="indexFile('${escHtml(f.filename)}', this)">
+              ⚡ Index
+            </button>` : `
+            <button class="btn btn-ghost btn-xs" disabled style="cursor:default;opacity:.5">
+              ✓ Done
+            </button>`}
+          <button class="btn btn-danger btn-xs" onclick="deleteFile('${escHtml(f.filename)}', this)">
+            🗑 Delete
+          </button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function filterTable(q) {
+  const filtered = allFiles.filter(f => f.filename.toLowerCase().includes(q.toLowerCase()));
+  renderTable(filtered);
+}
+
+// ── Upload ─────────────────────────────────────────────────────────────
+function onDragOver(e) { e.preventDefault(); document.getElementById('uploadZone').classList.add('drag'); }
+function onDragLeave()  { document.getElementById('uploadZone').classList.remove('drag'); }
+function onDrop(e)      { e.preventDefault(); onDragLeave(); handleFiles(e.dataTransfer.files); }
+
+async function handleFiles(fileList) {
+  const files = Array.from(fileList).filter(f => f.name.endsWith('.pdf'));
+  if (!files.length) { toast('Please select PDF files only.', 'err'); return; }
+
+  const form = new FormData();
+  files.forEach(f => form.append('files', f));
+
+  const log = document.getElementById('uploadLog');
+  const progWrap = document.getElementById('progressWrap');
+  const progBar  = document.getElementById('progressBar');
+
+  log.className = 'log-box show';
+  log.textContent = `Uploading ${files.length} file(s)…\n`;
+  progWrap.style.display = 'block';
+  progBar.style.width = '30%';
+
+  try {
+    const res  = await fetch('/api/pdf-documents/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    progBar.style.width = '100%';
+
+    let msg = '';
+    if (data.saved?.length)   msg += `✅ Saved: ${data.saved.join(', ')}\n`;
+    if (data.skipped?.length) msg += `⏭ Skipped (already exists): ${data.skipped.join(', ')}\n`;
+    if (data.errors?.length)  msg += `❌ Errors:\n  ${data.errors.join('\n  ')}\n`;
+    log.textContent += msg || 'Done.\n';
+
+    if (data.saved?.length) toast(`${data.saved.length} file(s) uploaded`, 'ok');
+    setTimeout(() => { progWrap.style.display='none'; progBar.style.width='0'; }, 1000);
+    loadFiles();
+  } catch(e) {
+    log.textContent += '❌ Upload failed: ' + e.message;
+    toast('Upload failed', 'err');
+    progWrap.style.display = 'none';
+  }
+}
+
+// ── Index single file ──────────────────────────────────────────────────
+async function indexFile(filename, btn) {
+  const orig = btn.innerHTML;
+  btn.innerHTML = '<span class="spin">⟳</span> Indexing…';
+  btn.disabled = true;
+
+  try {
+    const res  = await fetch('/api/pdf-documents/index', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename })
+    });
+    const data = await res.json();
+
+    if (data.error) {
+      toast('Error: ' + data.error, 'err');
+      btn.innerHTML = orig; btn.disabled = false;
+    } else {
+      toast(`"${filename}" indexed successfully`, 'ok');
+      loadFiles();
+    }
+  } catch(e) {
+    toast('Indexing failed: ' + e.message, 'err');
+    btn.innerHTML = orig; btn.disabled = false;
+  }
+}
+
+// ── Index all ─────────────────────────────────────────────────────────
+async function indexAll() {
+  const log = document.getElementById('indexAllLog');
+  log.className = 'log-box show';
+  log.textContent = '⚡ Indexing all unindexed files… (this may take a while)\n';
+  toast('Indexing started…', 'ok');
+
+  try {
+    const res  = await fetch('/api/pdf-documents/index-all', { method: 'POST' });
+    const data = await res.json();
+
+    if (data.error) {
+      log.textContent += '❌ Error: ' + data.error;
+      toast('Indexing error', 'err');
+    } else {
+      log.textContent +=
+        `✅ Done!\n` +
+        `   Total PDFs found : ${data.total_pdfs ?? '—'}\n` +
+        `   Newly indexed    : ${data.total_pdfs_indexed ?? '—'}\n` +
+        `   Skipped          : ${data.skipped ?? '—'}\n` +
+        `   Total chunks     : ${data.total_chunks ?? '—'}\n`;
+      toast('All files indexed!', 'ok');
+      loadFiles();
+    }
+  } catch(e) {
+    log.textContent += '❌ Failed: ' + e.message;
+    toast('Index-all failed', 'err');
+  }
+}
+
+// ── Delete ────────────────────────────────────────────────────────────
+async function deleteFile(filename, btn) {
+  if (!confirm(`Delete "${filename}" and its embeddings from ChromaDB?`)) return;
+
+  btn.innerHTML = '<span class="spin">⟳</span>';
+  btn.disabled = true;
+
+  try {
+    const res  = await fetch('/api/pdf-documents/' + encodeURIComponent(filename), { method: 'DELETE' });
+    const data = await res.json();
+
+    if (data.status === 'deleted' || data.status === 'partial') {
+      toast(`"${filename}" deleted`, data.status === 'partial' ? 'err' : 'ok');
+      loadFiles();
+    } else {
+      toast('Delete failed', 'err');
+      btn.disabled = false;
+    }
+  } catch(e) {
+    toast('Delete failed: ' + e.message, 'err');
+    btn.disabled = false;
+  }
+}
+
+// ── Utils ──────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init ───────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', loadFiles);
+</script>
+{% endblock %}

@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% block title %}API Endpoints — JIA Admin{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div>
+    <div class="pt">API Endpoints</div>
+    <div class="ps">Manage all module API configurations & credentials</div>
+  </div>
+  <button class="btn btn-primary" onclick="openApiModal()">＋ Add API</button>
+</div>
+
+<!-- Filter bar -->
+<div class="filter-bar">
+  <select onchange="filterTable('module',this.value)" id="modSel">
+    <option value="">All Modules</option>
+    <option value="pdf_document">📄 PDF Document</option>
+    <option value="askit">🎫 AskIt</option>
+    <option value="hrms">👤 HRMS</option>
+    <option value="lms">🎓 LMS</option>
+    <option value="mis">📊 MIS</option>
+    <option value="google">🔍 Google Services</option>
+  </select>
+  <select onchange="filterTable('auth',this.value)">
+    <option value="">All Auth Types</option>
+    <option value="none">No Auth</option>
+    <option value="bearer">Bearer Token</option>
+    <option value="api_key">API Key</option>
+    <option value="basic">Basic Auth</option>
+  </select>
+  <select onchange="filterTable('status',this.value)">
+    <option value="">All Status</option>
+    <option value="1">Active</option>
+    <option value="0">Inactive</option>
+  </select>
+  <input type="text" placeholder="🔍  Search name / endpoint…" oninput="searchTable(this.value)" style="min-width:220px">
+</div>
+
+<div class="card">
+  <div class="tbl-wrap">
+    <table id="apisTable">
+      <thead>
+        <tr>
+          <th>#</th><th>Name</th><th>Module</th><th>Method</th>
+          <th>Endpoint</th><th>Auth</th><th>Status</th><th>Updated</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="apisTbody">
+        <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:40px">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="overlay" id="apiModal">
+  <div class="modal">
+    <div class="modal-title" id="apiModalTitle">Add API Endpoint</div>
+    <button class="mc" onclick="closeApiModal()">✕</button>
+    <input type="hidden" id="apiId">
+    <div class="fg">
+      <div class="field">
+        <label>Config Name *</label>
+        <input id="apiName" placeholder="e.g. AskIt MCP Endpoint">
+      </div>
+      <div class="field">
+        <label>Module *</label>
+        <select id="apiModule">
+          <option value="">— Select module —</option>
+          <option value="pdf_document">📄 PDF Document</option>
+          <option value="askit">🎫 AskIt</option>
+          <option value="hrms">👤 HRMS</option>
+          <option value="lms">🎓 LMS</option>
+          <option value="mis">📊 MIS</option>
+          <option value="google">🔍 Google Services</option>
+        </select>
+      </div>
+      <div class="field ff">
+        <label>API Endpoint URL *</label>
+        <input id="apiEndpoint" placeholder="https://api.example.com/v1/endpoint">
+      </div>
+      <div class="field">
+        <label>HTTP Method</label>
+        <select id="apiMethod">
+          <option value="GET">GET</option>
+          <option value="POST">POST</option>
+          <option value="PUT">PUT</option>
+          <option value="PATCH">PATCH</option>
+          <option value="DELETE">DELETE</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Authentication Type</label>
+        <select id="apiAuthType" onchange="toggleAuthValue()">
+          <option value="none">No Authentication</option>
+          <option value="bearer">Bearer Token</option>
+          <option value="api_key">API Key (x-api-key)</option>
+          <option value="basic">Basic Auth (user:pass)</option>
+        </select>
+      </div>
+      <!-- Bearer / API Key field -->
+      <div class="field ff" id="authValueField" style="display:none">
+        <label id="authValueLabel">Token / Key</label>
+        <input id="apiAuthValue" placeholder="Enter token or key…" type="password" autocomplete="off">
+      </div>
+      <!-- Basic Auth: separate username + password -->
+      <div class="field" id="basicUserField" style="display:none">
+        <label>Username</label>
+        <input id="apiAuthUsername" placeholder="e.g. darwinbox_user" autocomplete="off">
+      </div>
+      <div class="field" id="basicPassField" style="display:none">
+        <label>Password</label>
+        <input id="apiAuthPassword" placeholder="••••••••" type="password" autocomplete="new-password">
+      </div>
+      <div class="field ff">
+        <label>Extra Headers (JSON)</label>
+        <input id="apiHeaders" placeholder='{"X-Custom-Header": "value"}'>
+      </div>
+      <div class="field ff">
+        <label>Description / Purpose</label>
+        <textarea id="apiDesc" placeholder="Describe what this API does, when it's used, expected response format…"></textarea>
+      </div>
+      <div class="field" id="activeField" style="display:none">
+        <label>Status</label>
+        <select id="apiActive">
+          <option value="1">Active</option>
+          <option value="0">Inactive</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Test panel (edit mode only) -->
+    <div class="test-area" id="testAreaApi" style="display:none">
+      <div class="test-lbl">Test This Endpoint</div>
+      <div class="test-bar">
+        <input id="testApiBody" placeholder='Request body JSON (for POST/PUT): {"key":"value"}'>
+        <button class="btn btn-success btn-sm" onclick="runApiTest()">▶ Run Test</button>
+      </div>
+      <div class="test-out" id="testApiOut"></div>
+      <div class="test-meta" id="testApiMeta"></div>
+    </div>
+
+    <div class="fa">
+      <button class="btn btn-ghost" onclick="closeApiModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveApi()">Save Config</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+let allApis = [];
+let filters = {module:'', auth:'', status:'', search:''};
+
+// ── Load ──────────────────────────────────────────────────────────────────
+async function loadApis(){
+  const res = await fetch('/api/apis');
+  allApis = await res.json();
+  renderTable();
+}
+
+function renderTable(){
+  let data = allApis;
+  if(filters.module) data = data.filter(r=>r.module===filters.module);
+  if(filters.auth)   data = data.filter(r=>r.auth_type===filters.auth);
+  if(filters.status!=='') data = data.filter(r=>String(r.is_active)===filters.status);
+  if(filters.search){
+    const s=filters.search.toLowerCase();
+    data = data.filter(r=>r.name.toLowerCase().includes(s)||r.endpoint.toLowerCase().includes(s));
+  }
+  const tbody = document.getElementById('apisTbody');
+  if(!data.length){
+    tbody.innerHTML='<tr><td colspan="9" class="empty"><div class="ei">⬡</div><p>No API configs found</p></td></tr>';
+    return;
+  }
+  const METHOD_COLORS = {GET:'#1fd9a0',POST:'#5b6af0',PUT:'#f5c430',PATCH:'#f08a1f',DELETE:'#f06b8a'};
+  tbody.innerHTML = data.map((r,i)=>`
+    <tr data-id="${r.id}">
+      <td style="color:var(--muted);font-family:'JetBrains Mono';font-size:12px">${i+1}</td>
+      <td><strong style="font-size:13px">${escHtml(r.name)}</strong>${r.description?`<br><span style="font-size:11px;color:var(--muted)">${escHtml(r.description.substring(0,60))}${r.description.length>60?'…':''}</span>`:''}
+      </td>
+      <td>${modBadge(r.module)}</td>
+      <td><span style="font-family:'JetBrains Mono';font-size:11px;font-weight:700;color:${METHOD_COLORS[r.method]||'#fff'}">${r.method||'GET'}</span></td>
+      <td><div class="ep" title="${escHtml(r.endpoint)}">${escHtml(r.endpoint)}</div></td>
+      <td><span class="tag">${r.auth_type||'none'}</span></td>
+      <td>${activeBadge(r.is_active)}</td>
+      <td style="font-family:'JetBrains Mono';font-size:11px;color:var(--muted)">${r.updated_at.substring(0,10)}</td>
+      <td class="ac">
+        <button class="btn btn-ghost btn-xs" onclick="editApi(${r.id})">✎ Edit</button>
+        <button class="btn btn-success btn-xs" onclick="quickTest(${r.id})">▶ Test</button>
+        <button class="btn btn-danger btn-xs" onclick="deleteApi(${r.id})">✕</button>
+      </td>
+    </tr>`).join('');
+}
+
+function filterTable(key, val){ filters[key]=val; renderTable(); }
+function searchTable(val){ filters.search=val; renderTable(); }
+function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Modal ─────────────────────────────────────────────────────────────────
+function openApiModal(data=null){
+  document.getElementById('apiModalTitle').textContent = data ? 'Edit API Endpoint' : 'Add API Endpoint';
+  document.getElementById('apiId').value       = data?.id || '';
+  document.getElementById('apiName').value     = data?.name || '';
+  document.getElementById('apiModule').value   = data?.module || '';
+  document.getElementById('apiMethod').value   = data?.method || 'GET';
+  document.getElementById('apiEndpoint').value = data?.endpoint || '';
+  document.getElementById('apiAuthType').value = data?.auth_type || 'none';
+  document.getElementById('apiAuthValue').value    = data?.auth_value    || '';
+  document.getElementById('apiAuthUsername').value = data?.auth_username || '';
+  document.getElementById('apiAuthPassword').value = data?.auth_password || '';
+  document.getElementById('apiDesc').value     = data?.description || '';
+  try { document.getElementById('apiHeaders').value = data?.extra_headers ? JSON.stringify(JSON.parse(data.extra_headers), null, 2) : ''; } catch(e){}
+  document.getElementById('activeField').style.display = data ? '' : 'none';
+  if(data) document.getElementById('apiActive').value = data.is_active;
+  document.getElementById('testAreaApi').style.display = data ? '' : 'none';
+  document.getElementById('testApiOut').className = 'test-out';
+  document.getElementById('testApiMeta').textContent = '';
+  toggleAuthValue();
+  document.getElementById('apiModal').classList.add('open');
+}
+function closeApiModal(){ document.getElementById('apiModal').classList.remove('open'); }
+function editApi(id){ openApiModal(allApis.find(r=>r.id===id)); }
+
+function toggleAuthValue(){
+  const t = document.getElementById('apiAuthType').value;
+  // single-value field (bearer / api_key)
+  document.getElementById('authValueField').style.display  = (t==='bearer'||t==='api_key') ? '' : 'none';
+  // basic-auth split fields
+  document.getElementById('basicUserField').style.display  = t==='basic' ? '' : 'none';
+  document.getElementById('basicPassField').style.display  = t==='basic' ? '' : 'none';
+  const l = document.getElementById('authValueLabel');
+  l.textContent = t==='bearer'?'Bearer Token': t==='api_key'?'API Key Value':'Token / Key';
+}
+
+// ── Save ──────────────────────────────────────────────────────────────────
+async function saveApi(){
+  const id = document.getElementById('apiId').value;
+  const name = document.getElementById('apiName').value.trim();
+  const module = document.getElementById('apiModule').value;
+  const endpoint = document.getElementById('apiEndpoint').value.trim();
+  if(!name||!module||!endpoint){ toast('Name, module and endpoint are required','err'); return; }
+  let headers = {};
+  try { const v=document.getElementById('apiHeaders').value.trim(); if(v) headers=JSON.parse(v); } catch(e){ toast('Extra headers must be valid JSON','err'); return; }
+  const payload = {
+    name, module, endpoint,
+    method:     document.getElementById('apiMethod').value,
+    auth_type:     document.getElementById('apiAuthType').value,
+    auth_value:    document.getElementById('apiAuthValue').value,
+    auth_username: document.getElementById('apiAuthUsername').value,
+    auth_password: document.getElementById('apiAuthPassword').value,
+    extra_headers: headers,
+    description: document.getElementById('apiDesc').value.trim(),
+    is_active:  id ? parseInt(document.getElementById('apiActive').value) : 1,
+  };
+  const url    = id ? `/api/apis/${id}` : '/api/apis';
+  const method = id ? 'PUT' : 'POST';
+  const res = await fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(res.ok){ toast(id?'API updated ✓':'API created ✓'); closeApiModal(); loadApis(); }
+  else { const e=await res.json(); toast('Error: '+(e.message||'Unknown'),'err'); }
+}
+
+// ── Delete ────────────────────────────────────────────────────────────────
+async function deleteApi(id){
+  if(!confirm('Delete this API config?')) return;
+  const res = await fetch(`/api/apis/${id}`,{method:'DELETE'});
+  if(res.ok){ toast('Deleted','ok'); loadApis(); }
+}
+
+// ── Test ──────────────────────────────────────────────────────────────────
+async function runApiTest(){
+  const id = document.getElementById('apiId').value;
+  if(!id) return;
+  const bodyTxt = document.getElementById('testApiBody').value.trim();
+  let body = {};
+  if(bodyTxt){ try{ body=JSON.parse(bodyTxt); }catch(e){ toast('Body must be valid JSON','err'); return; } }
+  body._method = document.getElementById('apiMethod').value;
+  const out  = document.getElementById('testApiOut');
+  const meta = document.getElementById('testApiMeta');
+  out.textContent='Running…'; out.className='test-out show'; meta.textContent='';
+  const res = await fetch(`/api/apis/${id}/test`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data = await res.json();
+  if(data.status==='success'){
+    out.textContent = JSON.stringify(data.response, null, 2);
+    out.className   = 'test-out show ok';
+    meta.textContent= `HTTP ${data.status_code}  •  ${data.latency_ms}ms`;
+  } else {
+    out.textContent = data.message;
+    out.className   = 'test-out show err';
+  }
+}
+
+async function quickTest(id){
+  editApi(id);
+  setTimeout(runApiTest, 200);
+}
+
+// Set module filter from URL
+document.addEventListener('DOMContentLoaded', ()=>{
+  const m = new URLSearchParams(location.search).get('module');
+  if(m){ filters.module=m; document.getElementById('modSel').value=m; }
+  loadApis();
+});
+</script>
+{% endblock %}

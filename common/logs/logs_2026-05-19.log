@@ -1,0 +1,1 @@
+[2026-05-19 13:03:29] Exception occurred in execute(): (1064, "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '10  * from chat_history' at line 1")

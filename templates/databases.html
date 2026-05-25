@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% block title %}Databases — JIA Admin{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div>
+    <div class="pt">Database Configs</div>
+    <div class="ps">Manage DB connections, credentials and table usage per module</div>
+  </div>
+  <button class="btn btn-primary" onclick="openDbModal()">＋ Add Database</button>
+</div>
+
+<!-- Filter bar -->
+<div class="filter-bar">
+  <select onchange="filterDb('module',this.value)" id="dbModSel">
+    <option value="">All Modules</option>
+    <option value="pdf_document">📄 PDF Document</option>
+    <option value="askit">🎫 AskIt</option>
+    <option value="hrms">👤 HRMS</option>
+    <option value="lms">🎓 LMS</option>
+    <option value="mis">📊 MIS</option>
+    <option value="google">🔍 Google Services</option>
+  </select>
+  <select onchange="filterDb('type',this.value)">
+    <option value="">All DB Types</option>
+    <option value="mssql">MSSQL</option>
+    <option value="mysql">MySQL</option>
+    <option value="postgresql">PostgreSQL</option>
+    <option value="sqlite">SQLite</option>
+  </select>
+  <select onchange="filterDb('status',this.value)">
+    <option value="">All Status</option>
+    <option value="1">Active</option>
+    <option value="0">Inactive</option>
+  </select>
+  <input type="text" placeholder="🔍  Search name / host…" oninput="searchDb(this.value)" style="min-width:220px">
+</div>
+
+<div class="card">
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Name</th><th>Module</th><th>DB Type</th>
+          <th>Host / File</th><th>Database</th><th>Tables Used</th>
+          <th>Status</th><th>Updated</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="dbTbody">
+        <tr><td colspan="10" style="text-align:center;color:var(--muted);padding:40px">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="overlay" id="dbModal">
+  <div class="modal" style="max-width:700px">
+    <div class="modal-title" id="dbModalTitle">Add Database Config</div>
+    <button class="mc" onclick="closeDbModal()">✕</button>
+    <input type="hidden" id="dbId">
+    <div class="fg">
+      <!-- Row 1: name + module -->
+      <div class="field">
+        <label>Config Name *</label>
+        <input id="dbName" placeholder="e.g. MIS SQL Server">
+      </div>
+      <div class="field">
+        <label>Module *</label>
+        <select id="dbModule">
+          <option value="">— Select module —</option>
+          <option value="pdf_document">📄 PDF Document</option>
+          <option value="askit">🎫 AskIt</option>
+          <option value="hrms">👤 HRMS</option>
+          <option value="lms">🎓 LMS</option>
+          <option value="mis">📊 MIS</option>
+          <option value="google">🔍 Google Services</option>
+        </select>
+      </div>
+
+      <!-- Row 2: db type -->
+      <div class="field">
+        <label>Database Type *</label>
+        <select id="dbType" onchange="toggleDbFields()">
+          <option value="">— Select type —</option>
+          <option value="mssql">Microsoft SQL Server (MSSQL)</option>
+          <option value="mysql">MySQL / MariaDB</option>
+          <option value="postgresql">PostgreSQL</option>
+          <option value="sqlite">SQLite (file path)</option>
+        </select>
+      </div>
+      <div class="field" id="driverField">
+        <label>ODBC Driver (optional)</label>
+        <input id="dbDriver" placeholder="ODBC Driver 17 for SQL Server">
+      </div>
+
+      <!-- Connection fields -->
+      <div id="netFields" style="display:contents">
+        <div class="field">
+          <label>Host / Server *</label>
+          <input id="dbHost" placeholder="192.168.1.10 or server-name">
+        </div>
+        <div class="field">
+          <label>Port</label>
+          <input id="dbPort" type="number" placeholder="1433 / 3306 / 5432">
+        </div>
+        <div class="field ff">
+          <label>Database Name *</label>
+          <input id="dbDbName" placeholder="MyDatabase">
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input id="dbUser" placeholder="sa / root / admin" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="dbPass" type="password" placeholder="••••••••" autocomplete="new-password">
+        </div>
+      </div>
+
+      <!-- SQLite path -->
+      <div class="field ff" id="sqliteField" style="display:none">
+        <label>SQLite File Path *</label>
+        <input id="dbSqlitePath" placeholder="/path/to/database.db">
+      </div>
+
+      <!-- Tables + notes -->
+      <div class="field ff">
+        <label>Tables Used</label>
+        <input id="dbTables" placeholder="e.g. employees, attendance, payroll (comma separated)">
+      </div>
+      <div class="field ff">
+        <label>Usage Notes — How & When</label>
+        <textarea id="dbNotes" placeholder="Describe how queries are constructed, what data is fetched, any important constraints or joins used…"></textarea>
+      </div>
+      <div class="field ff">
+        <label>Description / Purpose</label>
+        <textarea id="dbDesc" placeholder="What module uses this DB, what business data it holds…"></textarea>
+      </div>
+
+      <div class="field" id="dbActiveField" style="display:none">
+        <label>Status</label>
+        <select id="dbActive"><option value="1">Active</option><option value="0">Inactive</option></select>
+      </div>
+    </div>
+
+    <!-- Test panel -->
+    <div class="test-area" id="testAreaDb" style="display:none">
+      <div class="test-lbl">Test Connection & Query</div>
+      <div class="test-bar">
+        <input id="testDbSql" placeholder="Optional SQL query (leave blank to just test connection)">
+        <button class="btn btn-success btn-sm" onclick="runDbTest()">▶ Connect</button>
+      </div>
+      <div class="test-out" id="testDbOut"></div>
+      <div class="test-meta" id="testDbMeta"></div>
+    </div>
+
+    <div class="fa">
+      <button class="btn btn-ghost" onclick="closeDbModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveDb()">Save Config</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+let allDbs = [];
+let dbFilters = {module:'', type:'', status:'', search:''};
+
+// ── Load ──────────────────────────────────────────────────────────────────
+async function loadDbs(){
+  const res = await fetch('/api/databases');
+  allDbs = await res.json();
+  renderDbTable();
+}
+
+function renderDbTable(){
+  let data = allDbs;
+  if(dbFilters.module) data = data.filter(r=>r.module===dbFilters.module);
+  if(dbFilters.type)   data = data.filter(r=>r.db_type===dbFilters.type);
+  if(dbFilters.status!=='') data = data.filter(r=>String(r.is_active)===dbFilters.status);
+  if(dbFilters.search){
+    const s=dbFilters.search.toLowerCase();
+    data=data.filter(r=>r.name.toLowerCase().includes(s)||(r.host||'').toLowerCase().includes(s));
+  }
+  const tbody = document.getElementById('dbTbody');
+  if(!data.length){
+    tbody.innerHTML='<tr><td colspan="10" class="empty"><div class="ei">⬢</div><p>No DB configs found</p></td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map((r,i)=>`
+    <tr data-id="${r.id}">
+      <td style="color:var(--muted);font-family:'JetBrains Mono';font-size:12px">${i+1}</td>
+      <td><strong style="font-size:13px">${esc(r.name)}</strong>${r.description?`<br><span style="font-size:11px;color:var(--muted)">${esc(r.description.substring(0,55))}${r.description.length>55?'…':''}</span>`:''}</td>
+      <td>${modBadge(r.module)}</td>
+      <td>${dbTypeBadge(r.db_type)}</td>
+      <td class="ep" title="${esc(r.host||r.database_name)}">${esc(r.host||'(local)')}</td>
+      <td><span class="tag">${esc(r.database_name||'—')}</span></td>
+      <td style="font-size:12px;color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.tables_used||'')}">${esc(r.tables_used||'—')}</td>
+      <td>${activeBadge(r.is_active)}</td>
+      <td style="font-family:'JetBrains Mono';font-size:11px;color:var(--muted)">${r.updated_at.substring(0,10)}</td>
+      <td class="ac">
+        <button class="btn btn-ghost btn-xs" onclick="editDb(${r.id})">✎ Edit</button>
+        <button class="btn btn-success btn-xs" onclick="quickDbTest(${r.id})">▶ Test</button>
+        <button class="btn btn-danger btn-xs" onclick="deleteDb(${r.id})">✕</button>
+      </td>
+    </tr>`).join('');
+}
+
+function filterDb(key,val){ dbFilters[key]=val; renderDbTable(); }
+function searchDb(val){ dbFilters.search=val; renderDbTable(); }
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Modal ─────────────────────────────────────────────────────────────────
+function toggleDbFields(){
+  const t = document.getElementById('dbType').value;
+  const isSqlite = t==='sqlite';
+  document.getElementById('netFields').style.display  = isSqlite?'none':'contents';
+  document.getElementById('sqliteField').style.display= isSqlite?'':'none';
+  document.getElementById('driverField').style.display= t==='mssql'?'':'none';
+  if(isSqlite){ document.getElementById('dbHost').value=''; document.getElementById('dbPort').value=''; }
+}
+
+function openDbModal(data=null){
+  document.getElementById('dbModalTitle').textContent = data?'Edit Database Config':'Add Database Config';
+  document.getElementById('dbId').value          = data?.id||'';
+  document.getElementById('dbName').value        = data?.name||'';
+  document.getElementById('dbModule').value      = data?.module||'';
+  document.getElementById('dbType').value        = data?.db_type||'';
+  document.getElementById('dbDriver').value      = data?.driver||'';
+  document.getElementById('dbHost').value        = data?.host||'';
+  document.getElementById('dbPort').value        = data?.port||'';
+  document.getElementById('dbDbName').value      = data?.database_name||'';
+  document.getElementById('dbUser').value        = data?.username||'';
+  document.getElementById('dbPass').value        = data?.password||'';
+  document.getElementById('dbTables').value      = data?.tables_used||'';
+  document.getElementById('dbNotes').value       = data?.usage_notes||'';
+  document.getElementById('dbDesc').value        = data?.description||'';
+  document.getElementById('dbSqlitePath').value  = data?.db_type==='sqlite'?(data?.database_name||''):'';
+  document.getElementById('dbActiveField').style.display = data?'':'none';
+  if(data) document.getElementById('dbActive').value = data.is_active;
+  document.getElementById('testAreaDb').style.display  = data?'':'none';
+  document.getElementById('testDbOut').className = 'test-out';
+  document.getElementById('testDbMeta').textContent='';
+  toggleDbFields();
+  document.getElementById('dbModal').classList.add('open');
+}
+function closeDbModal(){ document.getElementById('dbModal').classList.remove('open'); }
+function editDb(id){ openDbModal(allDbs.find(r=>r.id===id)); }
+
+// ── Save ──────────────────────────────────────────────────────────────────
+async function saveDb(){
+  const id     = document.getElementById('dbId').value;
+  const name   = document.getElementById('dbName').value.trim();
+  const module = document.getElementById('dbModule').value;
+  const dbType = document.getElementById('dbType').value;
+  if(!name||!module||!dbType){ toast('Name, module and DB type required','err'); return; }
+  const isSqlite = dbType==='sqlite';
+  const payload = {
+    name, module, db_type: dbType,
+    host:          isSqlite?'': document.getElementById('dbHost').value.trim(),
+    port:          isSqlite?null: (parseInt(document.getElementById('dbPort').value)||null),
+    database_name: isSqlite ? document.getElementById('dbSqlitePath').value.trim()
+                             : document.getElementById('dbDbName').value.trim(),
+    username:      isSqlite?'': document.getElementById('dbUser').value,
+    password:      isSqlite?'': document.getElementById('dbPass').value,
+    driver:        document.getElementById('dbDriver').value,
+    tables_used:   document.getElementById('dbTables').value.trim(),
+    usage_notes:   document.getElementById('dbNotes').value.trim(),
+    description:   document.getElementById('dbDesc').value.trim(),
+    is_active:     id ? parseInt(document.getElementById('dbActive').value) : 1,
+  };
+  const res = await fetch(id?`/api/databases/${id}`:'/api/databases',
+    {method:id?'PUT':'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  if(res.ok){ toast(id?'Database updated ✓':'Database created ✓'); closeDbModal(); loadDbs(); }
+  else { const e=await res.json(); toast('Error: '+(e.message||'Unknown'),'err'); }
+}
+
+// ── Delete ────────────────────────────────────────────────────────────────
+async function deleteDb(id){
+  if(!confirm('Delete this database config?')) return;
+  const res = await fetch(`/api/databases/${id}`,{method:'DELETE'});
+  if(res.ok){ toast('Deleted','ok'); loadDbs(); }
+}
+
+// ── Test ──────────────────────────────────────────────────────────────────
+async function runDbTest(){
+  const id  = document.getElementById('dbId').value;
+  if(!id) return;
+  const sql = document.getElementById('testDbSql').value.trim();
+  const out  = document.getElementById('testDbOut');
+  const meta = document.getElementById('testDbMeta');
+  out.textContent='Connecting…'; out.className='test-out show'; meta.textContent='';
+  const res = await fetch(`/api/databases/${id}/test`,
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:sql})});
+  const data = await res.json();
+  if(data.status==='success'){
+    out.textContent = JSON.stringify(data.result, null, 2);
+    out.className   = 'test-out show ok';
+    meta.textContent= `✓ Connected  •  ${data.latency_ms}ms  •  ${data.rows} row(s)`;
+  } else {
+    out.textContent = data.message;
+    out.className   = 'test-out show err';
+  }
+}
+
+function quickDbTest(id){
+  editDb(id);
+  setTimeout(runDbTest, 200);
+}
+
+document.addEventListener('DOMContentLoaded',()=>{
+  const m = new URLSearchParams(location.search).get('module');
+  if(m){ dbFilters.module=m; document.getElementById('dbModSel').value=m; }
+  loadDbs();
+});
+</script>
+{% endblock %}
